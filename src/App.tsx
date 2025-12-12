@@ -7,6 +7,7 @@ import Index from "./pages/Index";
 import Console from "./pages/Console";
 import Docs from "./pages/Docs";
 import API from "./pages/API";
+import Classifier from "./pages/Classifier"; // Import the new component
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -22,6 +23,7 @@ const App = () => (
           <Route path="/console" element={<Console />} />
           <Route path="/docs" element={<Docs />} />
           <Route path="/api" element={<API />} />
+          <Route path="/classifier" element={<Classifier />} /> {/* ADD NEW ROUTE */}
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>

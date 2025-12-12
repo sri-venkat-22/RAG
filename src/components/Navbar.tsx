@@ -1,9 +1,12 @@
 import { motion } from 'framer-motion';
-import { BookOpen, Zap, Terminal } from 'lucide-react';
+// Import the new icon needed for the Classifier link (using FileText as an example)
+import { BookOpen, Zap, Terminal, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function Navbar() {
   const navItems = [
+    // Add the new "Classifier" item here
+    { icon: FileText, label: 'Classifier', href: '/classifier' },
     { icon: Terminal, label: 'Console', href: '/console' },
     { icon: BookOpen, label: 'Docs', href: '/docs' },
     { icon: Zap, label: 'API', href: '/api' },
@@ -38,6 +41,7 @@ export default function Navbar() {
                 <motion.div
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
+                  // In a production app, you might use an 'active' class based on the current URL
                   className="flex items-center gap-2 px-4 py-2 rounded-lg hover:bg-card/50 transition-colors text-sm"
                 >
                   <item.icon className="w-4 h-4" />
