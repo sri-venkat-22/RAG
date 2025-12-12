@@ -210,7 +210,20 @@ load_all_models()
 # 3. CLASSIFIER CORE FUNCTIONS
 # ===================================================================
 
-def convert_pdf_to_txt_classifier(filepath):
+def extract_text_from_docx(filepath: str) -> str:
+    """Extracts text from a DOCX file for classification."""
+    if not DOCX_AVAILABLE:
+        return ""
+    try:
+        doc = DocxDocument(filepath)
+        text = "\n".join(paragraph.text for paragraph in doc.paragraphs if paragraph.text.strip())
+        return text
+    except Exception as e:
+        print(f"Error reading DOCX: {e}")
+        return ""
+
+
+def convert_pdf_to_txt_classifier(filepath: str) -> str:
     """Extract full text from a single PDF file using pdfminer (for classification)."""
     if not PDFMINER_AVAILABLE:
         return ""
@@ -593,11 +606,13 @@ async def chat_with_single_file(
 
 # --- CLASSIFIER ENDPOINT ---
 
+# --- CLASSIFIER ENDPOINT ---
+
 @app.post("/classify-document", response_model=ClassificationResponse)
 async def classify_document_endpoint(
         files: List[UploadFile] = File(...)
 ):
-    """Handles multiple file uploads, classifies each PDF document, and moves it to the corresponding directory."""
+    """Handles multiple file uploads, classifies each document, and moves it to the corresponding directory."""
 
     if classifier is None:
         raise HTTPException(500, detail="ML classification components (tfidf.pkl, nbmodel.pkl) not loaded.")
@@ -606,10 +621,19 @@ async def classify_document_endpoint(
     def process_file_sync(file_content: bytes, filename: str) -> ClassificationResult:
         """Synchronous file processing and classification."""
 
-        # Check if file extension is supported for classification (assuming PDF for classifier due to pdfminer usage)
-        if not filename.lower().endswith('.pdf'):
+        # Determine file extension and select extractor
+        ext = os.path.splitext(filename.lower())[1]
+        raw_text = ""
+
+        # --- SUPPORTED FILE TYPES CHECK ---
+        if ext == '.pdf':
+            extractor_func = convert_pdf_to_txt_classifier
+        elif ext == '.docx':
+            extractor_func = extract_text_from_docx
+        else:
+            # Explicitly state supported types
             return {'filename': filename, 'category': 'N/A', 'status': 'Error',
-                    'message': 'Only PDF files are supported by the classification model.'}
+                    'message': 'Only PDF and DOCX files are supported by the classification model.'}
 
         temp_filepath = os.path.join(AgentConfig.TEMP_UPLOAD_FOLDER, filename)
         result = {'filename': filename, 'category': 'N/A', 'status': 'Error', 'message': 'Processing failed.'}
@@ -619,23 +643,22 @@ async def classify_document_endpoint(
             with open(temp_filepath, 'wb') as f:
                 f.write(file_content)
 
-            # 2. Extract, Preprocess, and Vectorize Text (PDFMiner is synchronous)
-            raw_text = convert_pdf_to_txt_classifier(temp_filepath)  # Use the dedicated classifier function
+            # 2. Extract Text using appropriate function
+            raw_text = extractor_func(temp_filepath)
 
+            # Check for extraction success
             if not raw_text.strip():
-                result['message'] = "Text extraction failed (file might be image-based or empty)."
+                result['message'] = f"Text extraction failed for {ext} (file might be empty/corrupted/unreadable)."
                 raise Exception("Extraction failure")
 
+            # 3. Preprocess and Predict
             processed_text = preprocess_text_classifier(raw_text)
-
-            # 3. Predict Category (Vectorize and Predict)
             input_vector = vectorizer.transform(pd.Series([processed_text]))
             prediction_index = classifier.predict(input_vector.toarray())
             predicted_category = label_encoder.inverse_transform(prediction_index)[0]
 
+            # 4. Route and Save the File to the Final Destination (Same as before)
             result['category'] = predicted_category
-
-            # 4. Route and Save the File to the Final Destination
             destination_dir = AgentConfig.CATEGORY_DIR_MAP.get(predicted_category)
 
             if destination_dir:
@@ -652,25 +675,19 @@ async def classify_document_endpoint(
                 result['message'] = f"Error: {e}"
 
         finally:
-            # Cleanup: Ensure the file is deleted from temp
             if os.path.exists(temp_filepath):
                 os.remove(temp_filepath)
 
         return result
 
-    # Read all file contents asynchronously
+    # ... (Rest of the endpoint logic for asyncio.gather) ...
     file_contents = await asyncio.gather(*[file.read() for file in files])
-
-    # Run the blocking classification logic in the thread pool
     loop = asyncio.get_running_loop()
-
     classification_tasks = [
         loop.run_in_executor(thread_pool, process_file_sync, content, file.filename)
         for content, file in zip(file_contents, files)
     ]
-
     results = await asyncio.gather(*classification_tasks)
-
     return ClassificationResponse(results=results)
 
 
